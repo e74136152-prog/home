@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="antialiased dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BIM-Flow 智慧營建管理與現場查驗平台</title>
+    
+    <!-- Fonts & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Big+Shoulders+Stencil:wght@600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Tailwind CSS, Alpine.js, Chart.js & html2canvas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['IBM Plex Mono', 'monospace'],
+                        display: ['Big Shoulders Stencil', 'sans-serif']
+                    },
+                    colors: {
+                        brand: { 50: '#f0fdfa', 100: '#ccfbf1', 500: '#14b8a6', 600: '#0d9488', 900: '#134e4a' },
+                        surface: { dark: '#0f172a', darker: '#020617' }
+                    }
+                }
+            }
+        }
+    </script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        .dark .glass-panel {
+            background: rgba(30, 41, 59, 0.75);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        
+        .ar-wireframe {
+            background-image: linear-gradient(45deg, rgba(20, 184, 166, 0.25) 25%, transparent 25%, transparent 50%, rgba(20, 184, 166, 0.25) 50%, rgba(20, 184, 166, 0.25) 75%, transparent 75%, transparent);
+            background-size: 20px 20px; border: 2px dashed #14b8a6;
+        }
+
+        .bg-blueprint {
+            background-image: linear-gradient(rgba(148, 163, 184, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.1) 1px, transparent 1px);
+            background-size: 28px 28px;
+        }
+        .dark .bg-blueprint {
+            background-image: linear-gradient(rgba(111, 184, 222, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(111, 184, 222, 0.05) 1px, transparent 1px);
+        }
+
+        .line-phone { width: 320px; background: #7494C0; border-radius: 26px; padding: 12px 8px 16px; box-shadow: 0 10px 28px rgba(0,0,0,.25); margin: 0 auto; }
+        .line-header { background: #3E4A89; color: #fff; padding: 10px 14px; border-radius: 10px 10px 0 0; font-size: 13px; font-weight: 600; }
+        .line-body { background: #8DA9CE; padding: 14px 10px; min-height: 220px; border-radius: 0 0 10px 10px; }
+        .line-time { font-size: 10px; color: #eef3ff; text-align: center; margin-bottom: 10px; }
+        .line-bubble { background: #fff; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; font-size: 12.5px; line-height: 1.6; color: #2f2f2f; }
+        .line-bubble.system { background: #06C755; color: #fff; font-weight: 700; }
+
+        @keyframes pulse-subtle { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+        .animate-hud { animation: pulse-subtle 2s infinite ease-in-out; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900 dark:bg-surface-darker dark:text-gray-100 transition-colors duration-200" 
+      x-data="appData()" :class="{ 'dark': darkMode }">
+
+    <!-- LOGIN OVERLAY -->
+    <div x-show="!isLoggedIn" class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/80 backdrop-blur-md">
+        <div class="bg-surface-darker border border-brand-500/30 p-10 rounded-xl shadow-2xl w-full max-w-sm text-center relative overflow-hidden">
+            <div class="absolute inset-0 bg-blueprint opacity-50 pointer-events-none"></div>
+            <div class="relative z-10">
+                <div class="w-16 h-16 rounded bg-brand-500 mx-auto flex items-center justify-center text-white font-bold mb-4 font-display text-3xl">B</div>
+                <h1 class="text-2xl font-display tracking-wide text-white mb-2">BIM-Flow 查驗平台</h1>
+                <p class="text-brand-400 text-xs font-mono mb-8">監工與現場協作·BIM/AR 證據鏈</p>
+                <div class="text-left mb-6">
+                    <label class="text-xs text-gray-400 font-mono mb-2 block">選擇登入視角 (配置已統一)</label>
+                    <select x-model="loginRole" class="w-full bg-gray-800 text-white border border-gray-600 rounded p-3 font-mono text-sm outline-none focus:border-brand-500 cursor-pointer">
+                        <option value="supervisor">林監造 (監造/主管視角)</option>
+                        <option value="contractor">王工地主任 (營造/現場視角)</option>
+                        <option value="owner">陳理事長 (地主/更新會視角)</option>
+                    </select>
+                </div>
+                <button @click="doLogin" class="w-full bg-brand-500 hover:bg-brand-600 text-white font-bold py-3 rounded font-mono transition-colors shadow-[0_0_15px_rgba(20,184,166,0.4)]">
+                    登入系統
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN APP -->
+    <div x-show="isLoggedIn" style="display: none;" class="flex h-screen overflow-hidden">
+        <!-- Sidebar Navigation -->
+        <aside class="flex-shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-surface-dark transition-all duration-300 z-20"
+               :class="{'w-64': sidebarOpen, 'w-20': !sidebarOpen}">
+            <div class="h-16 flex items-center px-4 border-b border-gray-200 dark:border-gray-800 justify-between">
+                <div class="flex items-center gap-3 overflow-hidden cursor-pointer" @click="activeTab = 'projects'">
+                    <div class="w-8 h-8 rounded bg-brand-500 flex items-center justify-center text-white font-bold shrink-0 font-display text-xl">B</div>
+                    <span class="font-bold text-lg tracking-tight whitespace-nowrap font-display text-brand-600 dark:text-brand-50" x-show="sidebarOpen">BIM-Flow</span>
+                </div>
+                <button @click="sidebarOpen = !sidebarOpen" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"><i class="fa-solid fa-bars"></i></button>
+            </div>
+
+            <!-- Unified Navigation for Supervisor & Field Roles -->
+            <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-1 custom-scrollbar">
+                <template x-for="item in navItems" :key="item.id">
+                    <a href="#" x-show="item.roles.includes(role)" 
+                       @click.prevent="activeTab = item.id; if(activeTab === 'projects') setTimeout(()=>initChart(),100);" 
+                       class="flex items-center gap-3 py-2.5 rounded-lg transition-colors border border-transparent"
+                       :class="[
+                           item.isMain ? 'px-3 mb-2 font-bold' : 'ml-4 px-3 text-sm mb-1',
+                           (activeTab === item.id 
+                               ? 'bg-brand-50 text-brand-600 dark:bg-brand-900/30 dark:text-brand-500 border-brand-200 dark:border-brand-800/50' 
+                               : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800')
+                       ]">
+                        <i class="w-5 text-center fa-solid text-[15px]" :class="item.icon"></i>
+                        <span x-show="sidebarOpen" class="flex-1 whitespace-nowrap" x-text="item.label"></span>
+                    </a>
+                </template>
+            </nav>
+
+            <div class="p-4 border-t border-gray-200 dark:border-gray-800">
+                <div class="flex items-center gap-3">
+                    <img :src="roleAvatar" class="w-8 h-8 rounded-full border border-gray-300 dark:border-gray-600">
+                    <div class="overflow-hidden" x-show="sidebarOpen">
+                        <p class="text-sm font-medium truncate" x-text="roleName"></p>
+                        <p class="text-xs text-brand-500 dark:text-brand-400 truncate" x-text="roleTitle"></p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col relative overflow-hidden bg-blueprint">
+            <header class="h-16 glass-panel border-b border-gray-200 dark:border-gray-800 z-10 flex items-center justify-between px-6 sticky top-0">
+                <div class="flex items-center text-sm font-medium text-gray-500 dark:text-gray-400 font-mono">
+                    <button @click="activeTab = 'projects'; setTimeout(()=>initChart(),100);" class="text-brand-600 dark:text-brand-400 hover:text-brand-700 transition-colors flex items-center">
+                        <i class="fa-solid fa-house mr-2"></i>
+                        <span x-text="selectedProject ? selectedProject.name : '專案總覽'"></span>
+                    </button>
+                    <i class="fa-solid fa-chevron-right text-[10px] mx-3"></i>
+                    <span class="text-gray-900 dark:text-gray-100 uppercase tracking-wide" x-text="currentTabLabel"></span>
+                </div>
+
+                <div class="flex items-center gap-5">
+                    <div class="flex items-center gap-2 text-sm border-r border-gray-300 dark:border-gray-700 pr-5">
+                        <span class="text-gray-500 font-mono text-xs hidden md:inline">視角:</span>
+                        <select x-model="role" @change="handleRoleSwitch" class="bg-white dark:bg-surface-dark border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm outline-none text-gray-800 dark:text-gray-200 font-mono">
+                            <option value="supervisor">林監造 (監造/主管)</option>
+                            <option value="contractor">王工地主任 (營造/現場)</option>
+                            <option value="owner">陳理事長 (地主代表)</option>
+                        </select>
+                    </div>
+                    <button @click="darkMode = !darkMode" class="text-gray-400 hover:text-gray-200">
+                        <i class="fa-solid fa-moon text-lg" x-show="!darkMode"></i><i class="fa-solid fa-sun text-lg" x-show="darkMode"></i>
+                    </button>
+                    <button @click="doLogout" class="text-red-500 hover:text-red-600 font-mono text-sm ml-2">登出</button>
+                </div>
+            </header>
+
+            <div class="flex-1 overflow-y-auto p-6 lg:p-8 custom-scrollbar relative">
+                
+                <!-- ============================================= -->
+                <!-- 00. PROJECT OVERVIEW & TODAY'S FOCUS (DASHBOARD) -->
+                <!-- ============================================= -->
+                <div x-show="activeTab === 'projects'" x-transition.opacity>
+                    <div class="flex justify-between items-end mb-6 flex-wrap gap-4">
+                        <div>
+                            <h1 class="text-3xl font-bold font-display tracking-wide">今日施工總覽 <span class="text-brand-500">TODAY'S DASHBOARD</span></h1>
+                            <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">聚焦一日開工重點、當前工序階段與即時異常追蹤。</p>
+                        </div>
+                        
+                        <!-- Rolling Refresh & Event Input Button -->
+                        <div class="flex gap-2">
+                            <button @click="openEventModal = true" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-600 text-brand-400 font-mono text-xs rounded-lg transition-colors flex items-center gap-1.5">
+                                <i class="fa-solid fa-pen-to-square"></i> 紀錄現場事件/材料未到
+                            </button>
+                            <button @click="triggerRollingRefresh()" class="px-3.5 py-2 bg-brand-500 hover:bg-brand-600 text-white font-mono text-xs font-bold rounded-lg shadow transition-all flex items-center gap-1.5">
+                                <i class="fa-solid fa-rotate" :class="refreshing ? 'animate-spin' : ''"></i> 滾動式修正 / 重新整理
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 1. TODAY'S INSPECTION FOCUS (今日重點查看項目) -->
+                    <div class="glass-panel p-6 rounded-xl border-l-4 border-l-brand-500 mb-8 shadow-sm">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="font-bold font-mono text-lg text-brand-600 dark:text-brand-400 flex items-center gap-2">
+                                <i class="fa-solid fa-clipboard-check text-xl"></i>
+                                今日重點查看與查驗待辦 (Today's Focus)
+                            </h3>
+                            <span class="text-xs font-mono px-2.5 py-1 bg-brand-500/10 text-brand-500 rounded-full font-bold">2 項需現場複驗</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <!-- Focus Item 1 -->
+                            <div class="p-4 bg-white/80 dark:bg-gray-800/80 rounded-lg border border-gray-200 dark:border-gray-700 flex justify-between items-center gap-3">
+                                <div>
+                                    <div class="flex items-center gap-2 mb-1">
+                                        <span class="px-2 py-0.5 text-[10px] font-mono bg-red-500/20 text-red-400 rounded font-bold">有待處理異常</span>
+                                        <span class="text-xs font-mono text-gray-400">A棟 / 3F / 301室</span>
+                                    </div>
+                                    <h4 class="font-bold text-base text-gray-900 dark:text-white">7. 機電粗配 - 給排水套管放樣對比</h4>
+                                    <p class="text-xs text-gray-500 font-mono mt-1">現場發現高程偏位 18mm，等待監造實地對比複驗。</p>
+                                </div>
+                                <button @click="selectTaskAndNavigate('T-A2-003')" class="px-3 py-2 bg-brand-500 hover:bg-brand-600 text-white font-mono text-xs rounded shrink-0 font-bold shadow">
+                                    前往查驗 👉
+                                </button>
+                            </div>
+
+                            <!-- Focus Item 2 -->
+                            <div class="p-4 bg-white/80 dark:bg-gray-800/80 rounded-lg border border-gray-200 dark:border-gray-700 flex justify-between items-center gap-3">
+                                <div>
+                                    <div class="flex items-center gap-2 mb-1">
+                                        <span class="px-2 py-0.5 text-[10px] font-mono bg-amber-500/20 text-amber-400 rounded font-bold">預定封板前節點</span>
+                                        <span class="text-xs font-mono text-gray-400">A棟 / 3F / 柱列區</span>
+                                    </div>
+                                    <h4 class="font-bold text-base text-gray-900 dark:text-white">6. 主體結構 - 柱主筋箍筋搭接綁紮</h4>
+                                    <p class="text-xs text-gray-500 font-mono mt-1">混凝土澆置前最後驗筋拍照存證。</p>
+                                </div>
+                                <button @click="selectTaskAndNavigate('T-A2-002')" class="px-3 py-2 bg-brand-500 hover:bg-brand-600 text-white font-mono text-xs rounded shrink-0 font-bold shadow">
+                                    前往查驗 👉
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. STRUCTURED STAGE PROGRESS (結構化 12 大工序進度 - 取代數字 % 數) -->
+                    <div class="glass-panel p-6 rounded-xl mb-8">
+                        <h3 class="font-bold font-mono text-lg mb-4 text-gray-800 dark:text-gray-200 flex items-center justify-between">
+                            <span><i class="fa-solid fa-bars-staggered mr-2 text-brand-500"></i>工程流程序階段 (12 大台灣標準工序)</span>
+                            <span class="text-xs font-mono text-brand-400 font-bold">當前階段：[7. 機電粗配] & [6. 主體結構] 平行推進中</span>
+                        </h3>
+
+                        <!-- Horizontal Stage Chain -->
+                        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-center font-mono text-xs">
+                            <template x-for="st in taiwanStages" :key="st.id">
+                                <div class="p-2.5 rounded-lg border transition-all flex flex-col justify-between h-20"
+                                     :class="st.id === '6' || st.id === '7' ? 'border-brand-500 bg-brand-500/10 text-brand-300 font-bold ring-1 ring-brand-500' : (parseInt(st.id) < 6 ? 'border-gray-700 bg-gray-800/40 text-gray-500' : 'border-gray-800 bg-gray-900/20 text-gray-600')">
+                                    <div class="text-[10px] opacity-70" x-text="'STAGE ' + st.id"></div>
+                                    <div class="text-xs truncate font-bold" x-text="st.shortName"></div>
+                                    <div class="text-[9px] mt-1" 
+                                         :class="st.id === '6' || st.id === '7' ? 'text-brand-400' : (parseInt(st.id) < 6 ? 'text-green-500' : 'text-gray-600')" 
+                                         x-text="st.id === '6' || st.id === '7' ? '● 施工/查驗中' : (parseInt(st.id) < 6 ? '✓ 已完成' : '未開始')"></div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- 3. S-CURVE INTERACTIVE BREAKDOWN -->
+                    <div class="glass-panel rounded-xl shadow-sm p-6">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="font-bold font-mono text-lg">專案排程與 S-Curve 時間線對比</h3>
+                            <span class="text-xs text-brand-400 font-mono"><i class="fa-solid fa-hand-pointer mr-1"></i>點擊當月節點可展開【應完成 vs 未完成】明細</span>
+                        </div>
+                        <div class="relative w-full h-[280px]">
+                            <canvas id="scurveChart" class="cursor-pointer"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ============================================= -->
+                <!-- 01. CO-LOCATED WORKSPACE: WBS + BIM EVIDENCE + DEFECT CLOSURE -->
+                <!-- ============================================= -->
+                <div x-show="activeTab === 'inspection'" x-transition.opacity style="display: none;">
+                    
+                    <!-- Top Spatial Filter Bar (Synchronized Selection across WBS, BIM & Issues) -->
+                    <div class="glass-panel p-4 rounded-xl mb-6 space-y-3">
+                        <div class="flex justify-between items-center flex-wrap gap-2">
+                            <span class="text-xs font-mono font-bold text-brand-400"><i class="fa-solid fa-filter mr-1"></i>空間與工序全系統同步篩選</span>
+                            <span class="text-xs font-mono text-gray-400">目前同步選定：<b class="text-brand-300" x-text="wbsBuilding + ' / ' + wbsStorey + ' / ' + (currentTask ? currentTask.name : '未選擇工項')"></b></span>
+                        </div>
+                        
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 font-mono text-xs">
+                            <div>
+                                <label class="text-gray-400 mb-1 block">棟別</label>
+                                <select x-model="wbsBuilding" class="w-full bg-gray-800 border border-gray-600 rounded p-2 text-white">
+                                    <option value="A棟">A棟</option>
+                                    <option value="B棟">B棟</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-gray-400 mb-1 block">樓層</label>
+                                <select x-model="wbsStorey" class="w-full bg-gray-800 border border-gray-600 rounded p-2 text-white">
+                                    <option value="3F">3樓 (3F)</option>
+                                    <option value="2F">2樓 (2F)</option>
+                                    <option value="B1">地下一樓 (B1)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-gray-400 mb-1 block">工序階段 (1~12)</label>
+                                <select x-model="wbsStage" class="w-full bg-gray-800 border border-gray-600 rounded p-2 text-white">
+                                    <option value="all">全選 12 大工序</option>
+                                    <template x-for="st in taiwanStages" :key="st.id">
+                                        <option :value="st.id" x-text="st.name"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-gray-400 mb-1 block">當前選擇工項 (同步關鍵)</label>
+                                <select x-model="selectedTaskId" class="w-full bg-gray-800 border border-brand-500 rounded p-2 text-brand-300 font-bold">
+                                    <template x-for="t in filteredTasks" :key="t.id">
+                                        <option :value="t.id" x-text="t.name + (t.hasIssue ? ' ⚠️ (有異常)' : '')"></option>
+                                    </template>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Co-located Workspace Sub-Tabs Switcher -->
+                    <div class="flex border-b border-gray-700 mb-6 font-mono text-sm gap-2">
+                        <button @click="inspectionSubTab = 'wbs_bim'" 
+                                class="py-2.5 px-4 font-bold transition-all border-b-2"
+                                :class="inspectionSubTab === 'wbs_bim' ? 'border-brand-500 text-brand-400 bg-brand-500/10' : 'border-transparent text-gray-400 hover:text-white'">
+                            <i class="fa-solid fa-layer-group mr-2"></i>WBS 細節與 BIM 雙畫面比對
+                        </button>
+                        <button @click="inspectionSubTab = 'issues'" 
+                                class="py-2.5 px-4 font-bold transition-all border-b-2 relative"
+                                :class="inspectionSubTab === 'issues' ? 'border-brand-500 text-brand-400 bg-brand-500/10' : 'border-transparent text-gray-400 hover:text-white'">
+                            <i class="fa-solid fa-triangle-exclamation mr-2"></i>缺失與異常閉環 (子階層)
+                            <span class="ml-2 px-1.5 py-0.5 bg-red-500 text-white rounded-full text-[10px]" x-text="currentTaskIssues.length"></span>
+                        </button>
+                        <button @click="inspectionSubTab = 'hud'" 
+                                class="py-2.5 px-4 font-bold transition-all border-b-2"
+                                :class="inspectionSubTab === 'hud' ? 'border-brand-500 text-brand-400 bg-brand-500/10' : 'border-transparent text-gray-400 hover:text-white'">
+                            <i class="fa-solid fa-vr-cardboard mr-2"></i>現場 AR 實際走查模式 (HUD)
+                        </button>
+                    </div>
+
+                    <!-- SUB-VIEW 1: WBS DETAILS + BIM DUAL COMPARISON -->
+                    <div x-show="inspectionSubTab === 'wbs_bim'" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <!-- Left Column: Synchronized WBS Details & Work Specs -->
+                        <div class="glass-panel p-5 rounded-xl border-t-4 border-t-brand-500">
+                            <div class="flex justify-between items-center mb-3">
+                                <span class="px-2 py-0.5 bg-brand-500/20 text-brand-300 font-mono text-xs rounded font-bold" x-text="currentTask ? currentTask.system : ''"></span>
+                                <span class="text-xs font-mono text-gray-400" x-text="currentTask ? 'BIM GUID: ' + currentTask.bimGuid : ''"></span>
+                            </div>
+                            <h3 class="text-xl font-bold mb-2 text-white" x-text="currentTask ? currentTask.name : ''"></h3>
+                            <p class="text-xs text-gray-300 font-mono mb-4 leading-relaxed" x-text="currentTask ? currentTask.desc : ''"></p>
+
+                            <div class="space-y-2 font-mono text-xs border-t border-b border-gray-700 py-3 mb-4 text-gray-300">
+                                <div class="flex justify-between"><span>預定工期:</span><span x-text="currentTask ? currentTask.startDate + ' ~ ' + currentTask.endDate : ''"></span></div>
+                                <div class="flex justify-between"><span>責任施工單位:</span><span class="text-brand-300 font-bold" x-text="currentTask ? currentTask.responsible : ''"></span></div>
+                                <div class="flex justify-between"><span>當前工序狀態:</span>
+                                    <span class="px-2 py-0.5 rounded font-bold" :class="currentTask && currentTask.hasIssue ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'" x-text="currentTask && currentTask.hasIssue ? '⚠️ 查驗偏位 (待複驗)' : '✓ 正常推進中'"></span>
+                                </div>
+                            </div>
+
+                            <button @click="inspectionSubTab = 'issues'" class="w-full py-2 bg-red-600/80 hover:bg-red-600 text-white font-mono text-xs rounded font-bold shadow transition-colors flex items-center justify-center gap-1.5">
+                                <i class="fa-solid fa-flag"></i> 切換至該工項之缺失閉環追蹤
+                            </button>
+                        </div>
+
+                        <!-- Right Column: Dual-Display Compare (Real Photo vs BIM Overlay) -->
+                        <div class="glass-panel p-5 rounded-xl lg:col-span-2 space-y-4">
+                            <h4 class="font-bold font-mono text-sm text-gray-300 flex justify-between items-center">
+                                <span><i class="fa-solid fa-camera-retro mr-2 text-brand-400"></i>現場照片 vs AR BIM 系統對比畫面</span>
+                                <span class="text-xs font-normal text-gray-400">時間戳記: <span x-text="nowTimestamp"></span></span>
+                            </h4>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                                <!-- Photo 1: On-Site Real Photo (照片 1：現場實拍照片) -->
+                                <div class="relative w-full rounded-lg overflow-hidden border border-gray-700 bg-gray-900 group">
+                                    <input type="file" x-ref="realPhotoInput" accept="image/*" class="hidden" @change="handleFileUpload($event, 'realPhotoUrl')">
+                                    <img :src="realPhotoUrl" class="w-full h-auto block object-cover">
+                                    <div class="absolute top-2 left-2 font-mono text-[10px] bg-black/80 text-white px-2 py-1 rounded backdrop-blur">
+                                        📷 現場實拍照片 (A棟/3F/301室)
+                                    </div>
+                                    <button @click="$refs.realPhotoInput.click()" class="absolute top-2 right-2 font-mono text-[10px] bg-brand-600 hover:bg-brand-500 text-white px-2 py-1 rounded backdrop-blur shadow z-10 transition-colors">
+                                        <i class="fa-solid fa-upload mr-1"></i>上傳/更換照片
+                                    </button>
+                                </div>
+
+                                <!-- Photo 2: AR BIM System Overlay View (照片 2：AR BIM 塗層結合對比) -->
+                                <div class="relative w-full rounded-lg overflow-hidden border border-brand-500 ar-wireframe bg-gray-950 flex items-center justify-center group">
+                                    <input type="file" x-ref="arBimPhotoInput" accept="image/*" class="hidden" @change="handleFileUpload($event, 'arBimPhotoUrl')">
+                                    <img :src="arBimPhotoUrl" class="w-full h-auto block object-cover opacity-40">
+                                    <div class="absolute border-2 border-red-500 bg-red-500/20 rounded p-2 text-center animate-pulse" style="width: 55%; height: 45%;">
+                                        <span class="bg-red-500 text-white text-[10px] font-mono px-1.5 py-0.5 rounded absolute -top-3 left-2 font-bold">⚠️ BIM 比對偏位 18mm</span>
+                                    </div>
+                                    <div class="absolute top-2 left-2 font-mono text-[10px] bg-brand-600 text-white px-2 py-1 rounded font-bold">
+                                        👓 AR BIM 圖層疊合對比
+                                    </div>
+                                    <button @click="$refs.arBimPhotoInput.click()" class="absolute top-2 right-2 font-mono text-[10px] bg-brand-600 hover:bg-brand-500 text-white px-2 py-1 rounded backdrop-blur shadow z-10 transition-colors">
+                                        <i class="fa-solid fa-upload mr-1"></i>上傳/更換照片
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SUB-VIEW 2: DEFECT LIFECYCLE & FIELD CONTACT (CHILD LAYER) -->
+                    <div x-show="inspectionSubTab === 'issues'" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <!-- Photo 3: Floor Plan Pins (照片 3：空間標記平面圖) -->
+                        <div class="glass-panel p-5 rounded-xl lg:col-span-2">
+                            <div class="flex justify-between items-center mb-3">
+                                <h4 class="font-bold font-mono text-sm text-gray-300">空間標記平面圖 (同步選定棟別與樓層)</h4>
+                                <button @click="$refs.floorPlanInput.click()" class="px-2.5 py-1 bg-brand-600 hover:bg-brand-500 text-white font-mono text-xs rounded transition-colors shadow flex items-center gap-1">
+                                    <i class="fa-solid fa-upload"></i> 上傳平面圖照片
+                                </button>
+                            </div>
+                            <input type="file" x-ref="floorPlanInput" accept="image/*" class="hidden" @change="handleFileUpload($event, 'floorPlanUrl')">
+                            <div class="bg-gray-900 rounded-lg border border-gray-700 relative overflow-hidden flex items-center justify-center w-full min-h-[220px]">
+                                <template x-if="floorPlanUrl">
+                                    <img :src="floorPlanUrl" class="w-full h-auto block object-contain">
+                                </template>
+                                <template x-if="!floorPlanUrl">
+                                    <svg viewBox="0 0 600 300" width="100%" height="100%" class="opacity-30 py-8">
+                                        <rect x="30" y="30" width="540" height="240" fill="none" stroke="#14b8a6" stroke-width="2"/>
+                                        <line x1="300" y1="30" x2="300" y2="270" stroke="#14b8a6" stroke-width="1"/>
+                                    </svg>
+                                </template>
+                                <!-- Interactive Defect Pin -->
+                                <div class="absolute w-6 h-6 rounded-full bg-red-500 border-2 border-white cursor-pointer shadow-lg animate-bounce flex items-center justify-center text-white font-mono text-xs font-bold" style="top: 40%; left: 45%;">
+                                    !
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Defect Details, Stepper & Field Contact Panel -->
+                        <div class="glass-panel p-5 rounded-xl border-t-4 border-t-red-500 space-y-4">
+                            <div>
+                                <span class="text-xs font-mono text-red-400 font-bold">ISS-001 · 缺失與異常閉環</span>
+                                <h4 class="text-lg font-bold text-white mt-1">給排水粗配管線坡度偏位</h4>
+                            </div>
+
+                            <!-- 7-Stage State Machine Stepper -->
+                            <div>
+                                <label class="text-[11px] font-mono text-gray-400 block mb-1.5">閉環生命週期階段</label>
+                                <div class="flex items-center gap-1">
+                                    <template x-for="(stage, i) in ['草稿','待指派','已指派','已知悉','改善中','待複驗','已結案']" :key="i">
+                                        <div class="flex-1 h-2 rounded-full" :class="i <= 5 ? 'bg-brand-500' : 'bg-gray-700'"></div>
+                                    </template>
+                                </div>
+                                <div class="flex justify-between text-[10px] font-mono text-brand-400 mt-1">
+                                    <span>目前階段：待複驗</span>
+                                    <span>負責人：張機電</span>
+                                </div>
+                            </div>
+
+                            <!-- FIELD CONTACT & DISPATCH PANEL (現場聯絡頁面) -->
+                            <div class="p-3 bg-gray-900/80 rounded-lg border border-gray-700 font-mono text-xs space-y-2">
+                                <div class="font-bold text-brand-300 flex justify-between items-center">
+                                    <span><i class="fa-solid fa-address-book mr-1"></i>現場責任人聯絡介面</span>
+                                    <span class="text-[10px] text-green-400">● 現場在線</span>
+                                </div>
+                                <div class="flex justify-between text-gray-300">
+                                    <span>機電分包商：張工程師</span>
+                                    <span class="font-bold">0923-888-999</span>
+                                </div>
+                                <div class="flex gap-2 pt-1">
+                                    <a href="tel:0923888999" class="flex-1 py-1.5 bg-gray-800 hover:bg-gray-700 text-center rounded border border-gray-600 text-white font-bold">
+                                        📞 直接撥打
+                                    </a>
+                                    <button @click="alert('已將缺失照片與複驗通知推送至張工程師之 LINE!')" class="flex-1 py-1.5 bg-[#06C755] hover:opacity-90 text-center rounded text-white font-bold">
+                                        💬 LINE 催辦
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SUB-VIEW 3: Photo 4: HUD WALKTHROUGH MODE (照片 4：現場 AR 實際走查模式) -->
+                    <div x-show="inspectionSubTab === 'hud'" class="glass-panel p-6 rounded-xl border-2 border-brand-500 bg-gray-950">
+                        <input type="file" x-ref="hudPhotoInput" accept="image/*" class="hidden" @change="handleFileUpload($event, 'hudPhotoUrl')">
+                        <div class="relative w-full rounded-lg overflow-hidden bg-gray-900 flex items-center justify-center min-h-[300px]">
+                            <img :src="hudPhotoUrl" class="w-full h-auto block object-contain opacity-50">
+                            <div class="absolute inset-0 ar-wireframe opacity-60 pointer-events-none"></div>
+
+                            <!-- HUD Target -->
+                            <div class="relative z-10 w-40 h-48 border border-brand-400 rounded-full flex items-center justify-center animate-hud pointer-events-none">
+                                <div class="w-2 h-2 bg-brand-400 rounded-full"></div>
+                            </div>
+
+                            <div class="absolute top-4 left-4 font-mono text-xs bg-black/80 text-brand-400 border border-brand-500/50 p-3 rounded backdrop-blur">
+                                <div><b>📍 空間:</b> <span x-text="wbsBuilding + '/' + wbsStorey + '/301室'"></span></div>
+                                <div><b>🎯 定位:</b> SLAM 座標鎖定中 (±3.5mm)</div>
+                            </div>
+
+                            <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex gap-3 z-20 font-mono text-xs flex-wrap justify-center">
+                                <button @click="$refs.hudPhotoInput.click()" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-full font-bold shadow transition-colors">
+                                    <i class="fa-solid fa-upload mr-1"></i>上傳/更換現場照片
+                                </button>
+                                <button @click="alert('已即時拍攝現場 AR 疊合照片！')" class="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-full font-bold shadow">📷 拍攝存證</button>
+                                <button @click="inspectionSubTab = 'issues'" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-full font-bold shadow">⚠️ 標記異常缺失</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ============================================= -->
+                <!-- 02. EVENT-DRIVEN LANDOWNER REPORT TAB -->
+                <!-- ============================================= -->
+                <div x-show="activeTab === 'owner'" x-transition.opacity style="display: none;">
+                    <div class="mb-6 flex justify-between items-end flex-wrap gap-4">
+                        <div>
+                            <h1 class="text-3xl font-bold font-display tracking-wide">地主事件報告 <span class="text-brand-500">OWNER REPORT</span></h1>
+                            <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">事件導向透明度報告，供地主與更新會查閱。</p>
+                        </div>
+                        <div class="flex gap-2 font-mono text-sm">
+                            <button @click="ownerView = 'web'" class="px-4 py-2 rounded transition-colors" :class="ownerView === 'web' ? 'bg-brand-500 text-white' : 'border border-gray-400 text-gray-500'">網頁預覽</button>
+                            <button @click="ownerView = 'line'" class="px-4 py-2 rounded transition-colors" :class="ownerView === 'line' ? 'bg-[#06C755] text-white' : 'border border-gray-400 text-gray-500'">LINE 圖卡</button>
+                        </div>
+                    </div>
+
+                    <div x-show="ownerView === 'web'" class="glass-panel p-6 rounded-xl space-y-4">
+                        <h3 class="font-bold font-mono text-lg text-brand-400">本週完成事項與未來預計進度</h3>
+                        <div class="p-4 bg-gray-800/60 rounded-lg font-mono text-xs space-y-2">
+                            <div class="text-green-400 font-bold">✅ 本週已完成重點事件：</div>
+                            <div class="text-gray-300 pl-4">• 1F 頂版混凝土澆置與養護完畢</div>
+                            <div class="text-gray-300 pl-4">• 2F 牆面配線箱放樣勘驗通過</div>
+                            <div class="text-brand-300 font-bold pt-2">📅 未來一週預計進度：</div>
+                            <div class="text-gray-300 pl-4">• 3F 柱筋鋼筋綁紮與機電粗配對比</div>
+                        </div>
+                    </div>
+
+                    <div x-show="ownerView === 'line'" class="flex flex-col items-center py-6">
+                        <button @click="downloadLineCard()" class="mb-4 px-4 py-2 bg-gray-800 text-white rounded font-mono text-xs border border-gray-600">
+                            📥 下載 LINE 進度圖卡 (JPG)
+                        </button>
+                        <div id="lineCardNode" class="line-phone">
+                            <div class="line-header">👷 大安區 A2 危老重建工程小組</div>
+                            <div class="line-body">
+                                <div class="line-time">今天 09:00</div>
+                                <div class="line-bubble system">📢 本週工程進度報告</div>
+                                <div class="line-bubble">
+                                    ✅ 本週完成：1F 頂版混凝土澆置<br>
+                                    📅 下週預計：3F 結構鋼筋綁紮<br><br>
+                                    所有隱蔽工程皆已完成拍照存證！
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ============================================= -->
+                <!-- 03. AI SIMULATION & MESSAGE PARSING TAB -->
+                <!-- ============================================= -->
+                <div x-show="activeTab === 'simulation'" x-transition.opacity style="display: none;">
+                    <div class="mb-6"><h1 class="text-3xl font-bold font-display">AI 施工訊息解析與排程模擬</h1></div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="glass-panel p-6 rounded-xl space-y-3">
+                            <h3 class="font-bold font-mono text-brand-400 text-sm">工人訊息 AI 解析與進度自動推算</h3>
+                            <textarea class="w-full bg-gray-900 border border-gray-700 rounded p-3 font-mono text-xs text-white h-28" placeholder="貼上工人回報訊息，如：「301室給排水粗配今天已完成，明天準備灌漿...」"></textarea>
+                            <button @click="alert('AI 解析完成！已自動將 301 室給排水粗配更新為【待查驗】狀態。')" class="w-full py-2 bg-brand-500 text-white font-mono text-xs font-bold rounded">🤖 AI 解析並同步至平台</button>
+                        </div>
+                        <div class="glass-panel p-6 rounded-xl space-y-3">
+                            <h3 class="font-bold font-mono text-brand-400 text-sm">延期與關鍵路徑 (CPM) 模擬</h3>
+                            <input type="number" value="5" class="w-full bg-gray-900 border border-gray-700 rounded p-2 font-mono text-xs text-white" placeholder="延誤天數">
+                            <button @click="alert('AI CPM 重新計算完畢：原預定完工日 2026/11/30 調整為 2026/12/05。')" class="w-full py-2 bg-brand-500 text-white font-mono text-xs font-bold rounded">🤖 重新計算完工期</button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- EVENT INPUT MODAL -->
+    <div x-show="openEventModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" style="display: none;">
+        <div class="glass-panel bg-surface-dark p-6 rounded-xl shadow-2xl w-full max-w-md border border-gray-700 font-mono text-xs">
+            <h3 class="font-bold text-base text-brand-400 mb-3">紀錄現場動態事件 / 材料資訊</h3>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-gray-400 block mb-1">事件類型</label>
+                    <select class="w-full bg-gray-800 border border-gray-600 rounded p-2 text-white">
+                        <option>材料未到 / 延遲進場</option>
+                        <option>天候影響 (降雨/颱風)</option>
+                        <option>昨日查核修正</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-gray-400 block mb-1">事件說明</label>
+                    <textarea class="w-full bg-gray-800 border border-gray-600 rounded p-2 text-white h-20" placeholder="輸入現場狀況..."></textarea>
+                </div>
+            </div>
+            <div class="flex gap-2 mt-4">
+                <button @click="openEventModal = false" class="flex-1 py-2 bg-gray-800 text-gray-300 rounded">取消</button>
+                <button @click="openEventModal = false; alert('已完成現場事件紀錄並發動滾動修正！');" class="flex-1 py-2 bg-brand-500 text-white font-bold rounded">儲存紀錄</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- S-CURVE BREAKDOWN MODAL -->
+    <div x-show="scurveModalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" style="display: none;">
+        <div class="glass-panel bg-surface-dark p-6 rounded-xl shadow-2xl w-full max-w-lg border border-gray-700">
+            <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-700">
+                <h3 class="font-bold font-mono text-brand-400"><span x-text="selectedScurveMonth + ' 當月細項對比'"></span></h3>
+                <button @click="scurveModalOpen = false" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="grid grid-cols-2 gap-4 font-mono text-xs">
+                <div class="bg-green-950/30 p-3 rounded border border-green-800">
+                    <h4 class="font-bold text-green-400 mb-2">✅ 應完成 / 已完成</h4>
+                    <ul class="space-y-1 text-green-300">
+                        <li>• 1F 頂版混凝土澆置</li>
+                        <li>• 2F 配線箱預留</li>
+                    </ul>
+                </div>
+                <div class="bg-red-950/30 p-3 rounded border border-red-800">
+                    <h4 class="font-bold text-red-400 mb-2">⚠️ 未完成 / 滯後</h4>
+                    <ul class="space-y-1 text-red-300">
+                        <li>• 3F 柱 A1~A5 綁紮</li>
+                        <li>• 3F 301室 給排水套管</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alpine App State & Logic -->
+    <script>
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('appData', () => ({
+                isLoggedIn: false,
+                loginRole: 'supervisor',
+                role: 'supervisor',
+                darkMode: true,
+                sidebarOpen: true,
+                activeTab: 'projects',
+                inspectionSubTab: 'wbs_bim',
+                ownerView: 'web',
+                openEventModal: false,
+                refreshing: false,
+                scurveModalOpen: false,
+                selectedScurveMonth: '',
+
+                // Custom Photo Upload State (自訂圖片數據 state)
+                realPhotoUrl: 'https://images.unsplash.com/photo-1541888081-3e0e71ab870c?q=80&w=800&auto=format&fit=crop',
+                arBimPhotoUrl: 'https://images.unsplash.com/photo-1541888081-3e0e71ab870c?q=80&w=800&auto=format&fit=crop',
+                floorPlanUrl: '',
+                hudPhotoUrl: 'https://images.unsplash.com/photo-1541888081-3e0e71ab870c?q=80&w=800&auto=format&fit=crop',
+
+                // File Upload Handler Function
+                handleFileUpload(event, targetProp) {
+                    const file = event.target.files[0];
+                    if (file) {
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            this[targetProp] = e.target.result;
+                        };
+                        reader.readAsDataURL(file);
+                    }
+                },
+
+                // Synchronized Selection State
+                wbsBuilding: 'A棟',
+                wbsStorey: '3F',
+                wbsStage: 'all',
+                selectedTaskId: 'T-A2-003',
+
+                taiwanStages: [
+                    { id: '1', name: '1. 測量放樣', shortName: '測量放樣' },
+                    { id: '2', name: '2. 擋土工程', shortName: '擋土工程' },
+                    { id: '3', name: '3. 地下工程', shortName: '地下工程' },
+                    { id: '4', name: '4. 基礎工程', shortName: '基礎工程' },
+                    { id: '5', name: '5. 地下結構', shortName: '地下結構' },
+                    { id: '6', name: '6. 主體結構', shortName: '主體結構' },
+                    { id: '7', name: '7. 機電粗配', shortName: '機電粗配' },
+                    { id: '8', name: '8. 隔間泥作', shortName: '隔間泥作' },
+                    { id: '9', name: '9. 天花地坪油漆', shortName: '天花油漆' },
+                    { id: '10', name: '10. 設備安裝測試', shortName: '設備測試' },
+                    { id: '11', name: '11. 聯合測試竣工查驗', shortName: '竣工查驗' },
+                    { id: '12', name: '12. 點交屋', shortName: '點交屋' }
+                ],
+
+                tasks: [
+                    { id: 'T-A2-003', building: 'A棟', storey: '3F', stageId: '7', name: '301室 - 給排水粗配管線', system: '機電', startDate: '2026-07-25', endDate: '2026-07-30', responsible: '張機電 (0923-888-999)', bimGuid: 'IfcElement_3F_301_MEP', desc: '包含冷熱水管橘管埋設與排水套管高程定位。', hasIssue: true },
+                    { id: 'T-A2-002', building: 'A棟', storey: '3F', stageId: '6', name: '柱列區 - 柱主筋箍筋綁紮', system: '結構', startDate: '2026-07-15', endDate: '2026-07-20', responsible: '王營造 (0912-345-678)', bimGuid: 'IfcElement_3F_COL_A1A5', desc: '包含主筋搭接長度與箍筋間距查驗。', hasIssue: false }
+                ],
+
+                get filteredTasks() {
+                    return this.tasks.filter(t => t.building === this.wbsBuilding && t.storey === this.wbsStorey);
+                },
+                get currentTask() {
+                    return this.tasks.find(t => t.id === this.selectedTaskId) || this.filteredTasks[0];
+                },
+                get currentTaskIssues() {
+                    return (this.currentTask && this.currentTask.hasIssue) ? [1] : [];
+                },
+
+                get roleAvatar() { return 'https://ui-avatars.com/api/?name=' + encodeURIComponent(this.roleName) + '&background=14b8a6&color=fff'; },
+                get roleName() { return { supervisor: '林監造', contractor: '王工地主任', owner: '陳理事長' }[this.role] || ''; },
+                get roleTitle() { return { supervisor: '監造單位 / 主管', contractor: '營造廠 / 現場工程師', owner: '地主 / 更新會代表' }[this.role] || ''; },
+                get nowTimestamp() { return new Date().toISOString().slice(0,16).replace('T',' '); },
+
+                navItems: [
+                    { id: 'projects', label: '今日施工總覽', icon: 'fa-house', isMain: true, roles: ['supervisor', 'contractor', 'owner'] },
+                    { id: 'inspection', label: 'WBS & BIM AR 查驗協作', icon: 'fa-layer-group', isMain: false, roles: ['supervisor', 'contractor'] },
+                    { id: 'owner', label: '地主事件報告', icon: 'fa-file-invoice', isMain: false, roles: ['supervisor', 'owner'] },
+                    { id: 'simulation', label: 'AI 解析與排程模擬', icon: 'fa-robot', isMain: false, roles: ['supervisor', 'contractor'] }
+                ],
+                get currentTabLabel() { return this.navItems.find(i => i.id === this.activeTab)?.label || 'Overview'; },
+
+                selectTaskAndNavigate(taskId) {
+                    this.selectedTaskId = taskId;
+                    this.activeTab = 'inspection';
+                    this.inspectionSubTab = 'wbs_bim';
+                },
+                triggerRollingRefresh() {
+                    this.refreshing = true;
+                    setTimeout(() => {
+                        this.refreshing = false;
+                        alert('已完成現場數據滾動式修正同步！');
+                    }, 800);
+                },
+
+                handleRoleSwitch() { if (this.activeTab === 'projects') setTimeout(() => this.initChart(), 100); },
+                doLogin() { this.role = this.loginRole; this.isLoggedIn = true; setTimeout(()=>this.initChart(), 200); },
+                doLogout() { this.isLoggedIn = false; },
+
+                downloadLineCard() {
+                    const node = document.getElementById('lineCardNode');
+                    if (!node) return;
+                    html2canvas(node, { scale: 2 }).then(canvas => {
+                        const link = document.createElement('a');
+                        link.download = 'LINE進度圖卡.jpg';
+                        link.href = canvas.toDataURL('image/jpeg');
+                        link.click();
+                    });
+                },
+
+                chartInstance: null,
+                initChart() {
+                    const ctx = document.getElementById('scurveChart');
+                    if (!ctx) return;
+                    if (this.chartInstance) { this.chartInstance.destroy(); }
+                    this.chartInstance = new Chart(ctx.getContext('2d'), {
+                        type: 'line',
+                        data: {
+                            labels: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月'],
+                            datasets: [
+                                { label: '預定排程', data: [0, 8, 20, 38, 55, 70, 85, 100], borderColor: '#94a3b8', borderDash: [5, 5], borderWidth: 2 },
+                                { label: '現場實績', data: [0, 6, 18, 35, 50, 68, 68, null], borderColor: '#14b8a6', backgroundColor: 'rgba(20, 184, 166, 0.1)', borderWidth: 3, fill: true }
+                            ]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false,
+                            onClick: (e, elements) => {
+                                if (elements.length > 0) {
+                                    this.selectedScurveMonth = this.chartInstance.data.labels[elements[0].index];
+                                    this.scurveModalOpen = true;
+                                }
+                            }
+                        }
+                    });
+                }
+            }));
+        });
+    </script>
+</body>
+</html>
